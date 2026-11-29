@@ -4,6 +4,7 @@ import { S } from './plex.js';
 import { h, clear, spinner, toast, errorBox, card, shelf, initials, runtime, left, clock } from './ui.js';
 import { play, closePlayer } from './player.js';
 import * as live from './live.js';
+import * as stats from './stats.js';
 
 const page = document.getElementById('page');
 const top = document.getElementById('top');
@@ -50,6 +51,7 @@ async function route() {
     case 'home': return home(id);
     case 'library': return library(id, a, q);
     case 'search': return search(id, q.get('q') || '');
+    case 'stats': return stats.page(page, () => id === routeId, q);
     case 'live': return a
       ? live.watch(a, () => (history.length > 1 ? history.back() : go('#/live')))
       : live.guide(page, () => id === routeId);
@@ -90,12 +92,18 @@ async function loadLibs() {
   libs = allLibs.filter(l => !hidden.includes(String(l.key)));
   const homeLink = h('a', { href: '#/home', 'data-k': 'home' }, 'Home');
   clear(nav).append(homeLink, ...libs.map(l => h('a', { href: `#/library/${l.key}`, 'data-k': 'lib-' + l.key, text: l.title })));
-  // Live TV appears when this profile can use the antenna in Plex.
+  // Live TV appears when this profile can use the antenna in Plex; Stats only for the server's owner.
   live.hasLiveTv().then(ok => {
     if (!ok || !homeLink.isConnected) return;
     homeLink.after(h('a', { href: '#/live', 'data-k': 'live' }, 'Live TV'));
     const [where] = parse().parts;
     if (where === 'live') markNav('live');
+  });
+  stats.isOwner().then(ok => {
+    if (!ok || !homeLink.isConnected) return;
+    (nav.querySelector('[data-k="live"]') || homeLink).after(h('a', { href: '#/stats', 'data-k': 'stats' }, 'Stats'));
+    const [where] = parse().parts;
+    if (where === 'stats') markNav('stats');
   });
 }
 function markNav(k) {
@@ -121,6 +129,7 @@ function openMe() {
     h('div.who', {}, h('b', { text: S.user ? S.user.title : '' }), `Watching on ${S.server ? S.server.name : ''}`),
     S.homeCount > 1 ? h('button', { on: { click: () => go('#/profiles') } }, 'Switch profile') : null,
     allLibs.length > 1 ? h('button', { on: { click: () => go('#/libraries') } }, 'Choose libraries') : null,
+    S.server && S.server.owned ? h('button', { on: { click: () => go('#/stats') } }, 'DJ Streams Stats') : null,
     S.serverCount > 1 ? h('button', { on: { click: () => go('#/servers') } }, 'Choose server') : null,
     h('button', { on: { click: () => { plex.signOut(); libs = []; allLibs = []; top.hidden = true; go('#/home'); } } }, 'Sign out'));
   meMenu.hidden = false;

@@ -180,7 +180,7 @@ export async function reach(server) {
 }
 
 export function useServer(server, url) {
-  S.server = { name: server.name, id: server.id, token: server.token, url, urls: server.urls };
+  S.server = { name: server.name, id: server.id, token: server.token, url, urls: server.urls, owned: !!server.owned };
   save();
 }
 

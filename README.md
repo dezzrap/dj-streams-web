@@ -16,6 +16,14 @@ The DJ Streams look, in any web browser: phone, tablet or computer. It plays the
 - **Choose libraries:** the first time each profile signs in on a browser, it picks which libraries to show (everything starts ticked). Unticked ones disappear from the menu, Home and search. Change it any time: round picture, top right → **Choose libraries**. This only hides libraries for that profile in that browser. Who can see what is still set by your Plex sharing.
 - **Home:** a big featured title, then Continue Watching, On Deck and Recently Added.
 - **Live TV:** your HDHomeRun antenna channels through Plex's DVR. A guide shows what's on now (with a progress bar) and what's next. Tap a channel to watch it. In the player, ⏮ ⏭ (or ↑ ↓ on a keyboard) change channels, and ☰ lists every channel plus picture size and quality (1080p · 8 Mbps to start; pick 720p if it buffers on a slow connection). Live plays about 12 seconds behind the broadcast, so short slow moments don't freeze the picture. Each person watching live uses one of the HDHomeRun's tuners, shared with the TVs. Live TV only shows for people Plex lets use your DVR (normally just your Plex Home). For anyone else, it simply doesn't appear.
+- **DJ Streams Stats** (only for you, the owner of DJ Media: "Stats" in the top menu, or your picture → DJ Streams Stats):
+  - **Now playing:** who's watching what, on which device, at home or away, whether Plex is converting the video, the quality and speed. It refreshes every 10 seconds.
+  - **Totals:** plays, people, movies and episodes watched, and the busiest day.
+  - **Charts:** plays per day (per month for longer ranges), by time of day and by day of the week. Hover or tap a bar for its number.
+  - **Top lists:** top movies, shows, people and devices.
+  - **Recent plays** and **library sizes**.
+  - **Filters:** a time range (7 days to all time) and one person.
+  - It uses the watch history Plex keeps itself. Plex only gives that history to the server's owner, so family and friends can't see it even if they find the page.
 - **Libraries:** every movie and TV library is in the top bar (in the ☰ menu on phones). **Sort:** A to Z, Recently added, Recently released, Top rated, plus the 🎄 Christmas, Horror, Western, Family and Animated filters. TV libraries also have "Recently aired episodes". Each library remembers its sort.
 - **Search** (🔍): movies, shows and episodes.
 - **Movie and show pages:** Resume, Start over, Trailer, Mark watched; cast (tap a face to see everything else with that actor); seasons and episodes.

@@ -205,6 +205,149 @@ async function drawNow(box) {
   }
 }
 
+// ---------------------------------------------------------------- Server right now: CPU, memory and streaming data
+
+// Checked for colorblind safety and contrast on the dark panel: royal blue (the logo's S), orange, green.
+const C_CPU = '#2F5BFF', C_RAM = '#d95926', C_NET = '#199e70';
+const BUCKET = 5;   // seconds per point (Plex samples CPU and memory every 5 s)
+
+/** A line chart over time. One y-axis only; series share a unit. Hover shows the values at that moment. */
+function lines(series, { width, height = 170, yMax, unit, fmt = v => v.toFixed(0), title }) {
+  const W = width, H = height, padL = 40, padR = 12, padT = 10, padB = 22;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'chart');
+  svg.setAttribute('role', 'img');
+  const add = (tag, attrs, parent = svg) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); parent.append(e); return e; };
+  const all = series.flatMap(s => s.points);
+  if (!all.length) return svg;
+  const t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t));
+  const top = yMax || Math.max(1, ...all.map(p => p.v)) * 1.15;
+  const x = t => padL + (W - padL - padR) * (t1 === t0 ? 1 : (t - t0) / (t1 - t0));
+  const y = v => padT + (H - padT - padB) * (1 - Math.min(v, top) / top);
+  svg.setAttribute('aria-label', `${title}: ` + series.map(s => `${s.name} now ${fmt(s.points[s.points.length - 1]?.v || 0)}${unit}`).join(', '));
+  for (const f of [0, 0.5, 1]) {
+    const yy = y(top * f);
+    add('line', { x1: padL, x2: W - padR, y1: yy, y2: yy, class: f === 0 ? 'base' : 'grid' });
+    add('text', { x: padL - 6, y: yy + 4, class: 'axis', 'text-anchor': 'end' }).textContent = fmt(top * f) + unit;
+  }
+  // Time labels: how long ago.
+  const span = t1 - t0;
+  for (const f of [0, 0.5, 1]) {
+    const t = t0 + span * f;
+    const ago = Math.round((t1 - t) / 60);
+    add('text', { x: x(t), y: H - 6, class: 'axis', 'text-anchor': f === 0 ? 'start' : f === 1 ? 'end' : 'middle' }).textContent = f === 1 ? 'now' : `${ago || '<1'} min ago`;
+  }
+  for (const s of series) {
+    if (!s.points.length) continue;
+    const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+    if (s.fill) add('path', { d: `${d} L${x(s.points[s.points.length - 1].t)},${y(0)} L${x(s.points[0].t)},${y(0)} Z`, fill: s.color, opacity: 0.16 });
+    add('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    const last = s.points[s.points.length - 1];
+    add('circle', { cx: x(last.t), cy: y(last.v), r: 4, fill: s.color, stroke: '#1b1c20', 'stroke-width': 2 });
+  }
+  // Crosshair + tooltip.
+  const cross = add('line', { y1: padT, y2: H - padB, class: 'cross', visibility: 'hidden' });
+  const hit = add('rect', { x: padL, y: padT, width: W - padL - padR, height: H - padT - padB, class: 'hit' });
+  const near = (pts, t) => pts.reduce((b, p) => (Math.abs(p.t - t) < Math.abs(b.t - t) ? p : b), pts[0]);
+  const move = (cx, cy) => {
+    const r = svg.getBoundingClientRect();
+    const t = t0 + ((cx - r.left) / r.width * W - padL) / (W - padL - padR) * span;
+    const ref = near(series[0].points, t);
+    cross.setAttribute('x1', x(ref.t)); cross.setAttribute('x2', x(ref.t)); cross.setAttribute('visibility', 'visible');
+    const when = new Date(ref.t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    tip.show(`${when} · ` + series.map(s => `${s.name} ${fmt(near(s.points, ref.t).v)}${unit}`).join(' · '), cx, cy);
+  };
+  hit.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+  hit.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  hit.addEventListener('touchstart', e => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  const off = () => { tip.hide(); cross.setAttribute('visibility', 'hidden'); };
+  hit.addEventListener('mouseleave', off);
+  hit.addEventListener('touchend', off);
+  return svg;
+}
+
+function legend(items) {
+  return h('div.legend', {}, items.map(([name, color, value]) => {
+    const sw = h('i');
+    sw.style.background = color;
+    return h('span', {}, sw, h('span', { text: name }), value !== undefined ? h('b', { text: value }) : null);
+  }));
+}
+
+async function serverBox(box, isCurrent, width) {
+  const res = new Map(), net = new Map();   // time -> value
+  let busy = false;
+  const pull = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const [r, b] = await Promise.all([plex.pms('/statistics/resources?timespan=6'), plex.pms('/statistics/bandwidth?timespan=6')]);
+      for (const s of container(r).StatisticsResources || []) res.set(s.at, s);
+      const nb = new Map();
+      for (const s of container(b).StatisticsBandwidth || []) {
+        const k = Math.floor(s.at / BUCKET) * BUCKET;
+        const e = nb.get(k) || { home: 0, away: 0 };
+        if (s.lan) e.home += s.bytes; else e.away += s.bytes;
+        nb.set(k, e);
+      }
+      for (const [k, e] of nb) net.set(k, e);   // Plex resends the last couple of minutes; newest wins
+      // Keep the last 15 minutes while the page is open.
+      const cut = Date.now() / 1000 - 900;
+      for (const m of [res, net]) for (const k of m.keys()) if (k < cut) m.delete(k);
+    } catch (e) {
+      clear(box).append(h('h2', {}, 'Server right now'), h('p.error', { text: e.message }));
+      busy = false;
+      return;
+    }
+    busy = false;
+    draw();
+  };
+  const draw = () => {
+    const rs = [...res.values()].sort((a, b) => a.at - b.at);
+    if (!rs.length) { clear(box).append(h('h2', {}, 'Server right now'), h('p.empty.left', {}, 'Plex has no readings yet.')); return; }
+    const cpu = rs.map(s => ({ t: s.at, v: s.hostCpuUtilization }));
+    const ram = rs.map(s => ({ t: s.at, v: s.hostMemoryUtilization }));
+    // Data: from the first CPU reading on, every 5 seconds, so both charts line up.
+    const first = rs[0].at, lastT = rs[rs.length - 1].at;
+    const mbps = [], home = [], away = [];
+    for (let t = Math.floor(first / BUCKET) * BUCKET; t <= lastT; t += BUCKET) {
+      const e = net.get(t) || { home: 0, away: 0 };
+      home.push({ t, v: e.home * 8 / BUCKET / 1e6 });
+      away.push({ t, v: e.away * 8 / BUCKET / 1e6 });
+      mbps.push({ t, v: (e.home + e.away) * 8 / BUCKET / 1e6 });
+    }
+    // The newest few seconds of data are often still arriving: show the last full reading.
+    const nowCpu = cpu[cpu.length - 1].v, nowRam = ram[ram.length - 1].v;
+    const recent = mbps.slice(-4, -1);
+    const nowNet = recent.length ? recent.reduce((s, p) => s + p.v, 0) / recent.length : 0;
+    const plexCpu = rs[rs.length - 1].processCpuUtilization;
+    clear(box).append(
+      h('div.sec-head', {}, h('h2', {}, 'Server right now'), h('span.count', {}, 'updates every 5 seconds')),
+      h('div.two.tight', {},
+        h('section.panel-box', {},
+          h('h4.chart-title', {}, 'Processor & memory'),
+          legend([['Processor (CPU)', C_CPU, `${nowCpu.toFixed(0)}%`], ['Memory (RAM)', C_RAM, `${nowRam.toFixed(0)}%`]]),
+          h('div.chart-wrap', {}, lines([{ name: 'CPU', color: C_CPU, points: cpu }, { name: 'RAM', color: C_RAM, points: ram }],
+            { width, yMax: 100, unit: '%', title: 'Processor and memory use' })),
+          h('p.small.muted', { text: `Plex itself is using ${plexCpu.toFixed(0)}% of the processor.` })),
+        h('section.panel-box', {},
+          h('h4.chart-title', {}, 'Streaming data'),
+          legend([['Data sent', C_NET, `${nowNet.toFixed(1)} Mbps`]]),
+          h('div.chart-wrap', {}, lines([{ name: 'Data', color: C_NET, points: mbps, fill: true }],
+            { width, unit: '', fmt: v => (v < 10 ? v.toFixed(1) : v.toFixed(0)), title: 'Streaming data in megabits per second' })),
+          h('p.small.muted', { text: `Megabits per second. Last 15 s: ${avg(home).toFixed(1)} at home · ${avg(away).toFixed(1)} away.` }))));
+  };
+  const avg = pts => { const r = pts.slice(-4, -1); return r.length ? r.reduce((s, p) => s + p.v, 0) / r.length : 0; };
+  clear(box).append(h('h2', {}, 'Server right now'), spinner());
+  await pull();
+  const timer = setInterval(() => {
+    if (!isCurrent() || !box.isConnected) return clearInterval(timer);
+    if (!document.hidden) pull();
+  }, 5000);
+}
+
 // ---------------------------------------------------------------- The page
 
 export async function page(root, isCurrent, q) {
@@ -236,11 +379,16 @@ export async function page(root, isCurrent, q) {
     people.map(p => h('option', { value: p.k, text: personName(p.k), selected: p.k === who })));
 
   const nowBox = h('section.nowbox');
+  const serverEl = h('section.serverbox');
   const body = h('div');
   clear(root).append(h('div.wrap.stats', {},
     h('div.lib-head', {}, h('h1.page-title', {}, 'DJ Streams Stats'), h('span.grow'), whoSel, rangeSel),
-    nowBox, body));
+    nowBox, serverEl, body));
   drawNow(nowBox);
+  {
+    const fw = Math.max(320, (body.clientWidth || innerWidth) - 36);
+    serverBox(serverEl, isCurrent, innerWidth > 860 ? Math.max(320, (fw - 14) / 2) : fw);
+  }
   const timer = setInterval(() => { if (!isCurrent() || !nowBox.isConnected) return clearInterval(timer); drawNow(nowBox); }, 10000);
 
   // ---- Numbers

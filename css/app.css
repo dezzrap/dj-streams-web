@@ -438,3 +438,13 @@ a.trow:hover, a.rrow:hover { background: var(--panel2); }
 .libstat b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .libstat small { color: var(--muted); }
 .libstat:hover { outline: 1.5px solid var(--white); }
+/* ---------- Server right now */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 8px; font-size: 13px; color: var(--gray); }
+.legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+.legend b { color: var(--white); font-size: 15px; font-variant-numeric: tabular-nums; }
+svg.chart .cross { stroke: #ffffff66; stroke-width: 1; stroke-dasharray: 3 3; }
+.two.tight > .panel-box { margin-top: 0; }
+.two.tight { margin-bottom: 4px; }
+@media (max-width: 860px) { .two.tight { gap: 14px; } }
+.serverbox .small { margin: 6px 0 0; }

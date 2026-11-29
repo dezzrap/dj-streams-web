@@ -221,7 +221,7 @@ class LivePlayer {
     v.addEventListener('play', () => { this.playBtn.textContent = '❚❚'; });
     v.addEventListener('pause', () => { this.playBtn.textContent = '▶'; this.poke(); });
     v.addEventListener('waiting', () => this.say('', true));
-    v.addEventListener('playing', () => this.say(''));
+    v.addEventListener('playing', () => { this.say(''); this.timeline('playing'); });
     this.onKey = e => {
       if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       if (e.key === ' ' || e.key === 'k') { e.preventDefault(); this.toggle(); }
@@ -323,7 +323,7 @@ class LivePlayer {
     this.poke();
     const ch = this.channels[i];
     const sid = rid();
-    let sessionPath;
+    let sessionPath, ratingKey = '', duration = 0;
     try {
       const mc = container(await plex.pms(`/livetv/dvrs/${ch.dvr}/channels/${encodeURIComponent(ch.id)}/tune?X-Plex-Session-Identifier=${sid}`, { method: 'POST', timeout: 30000 }));
       if (mc.status !== undefined && String(mc.status) !== '0') throw new Error(mc.message || 'The tuner is busy. Try again in a moment.');
@@ -335,15 +335,18 @@ class LivePlayer {
       if (!meta && list(mc, 'Metadata').length) meta = list(mc, 'Metadata')[0];
       if (!meta || !meta.key) throw new Error("Plex couldn't tune that channel. All tuners may be in use.");
       sessionPath = meta.key;
+      // The show that's airing: Plex's "Now Playing" shows it by this number (without it Plex guessed something unrelated).
+      ratingKey = meta.ratingKey || '';
+      duration = Number(meta.duration || 0);
     } catch (e) {
       if (my === this.token && !this.closed) this.say(e.status === 500 || e.status === 503 ? 'All tuners are busy right now. Try again in a moment.' : e.message);
       return;
     }
     if (my !== this.token || this.closed) {
-      plex.pms(`/:/timeline?${plex.qs({ key: sessionPath, state: 'stopped', time: 0, 'X-Plex-Session-Identifier': sid })}`).catch(() => {});
+      plex.pms(`/:/timeline?${plex.qs({ key: sessionPath, ratingKey, state: 'stopped', time: 0, 'X-Plex-Session-Identifier': sid })}`).catch(() => {});
       return;
     }
-    this.live = { sessionPath, sid, tsession: rid() };
+    this.live = { sessionPath, ratingKey, duration, sid, tsession: rid() };
     const q = plex.qs({
       hasMDE: 1, path: sessionPath, mediaIndex: 0, partIndex: 0, protocol: 'hls', fastSeek: 1,
       directPlay: 0, directStream: 1, directStreamAudio: 1, copyts: 0, subtitles: 'none',
@@ -391,7 +394,7 @@ class LivePlayer {
 
   timeline(state) {
     if (!this.live) return;
-    plex.pms(`/:/timeline?${plex.qs({ key: this.live.sessionPath, state, hasMDE: 1, time: Math.round((this.video.currentTime || 0) * 1000), 'X-Plex-Session-Identifier': this.live.sid })}`).catch(() => {});
+    plex.pms(`/:/timeline?${plex.qs({ key: this.live.sessionPath, ratingKey: this.live.ratingKey, duration: this.live.duration || undefined, state, hasMDE: 1, time: Math.round((this.video.currentTime || 0) * 1000), 'X-Plex-Session-Identifier': this.live.sid })}`).catch(() => {});
     if (state === 'playing' && this.channels) this.drawInfo();
   }
 
@@ -400,7 +403,7 @@ class LivePlayer {
     const l = this.live;
     this.live = null;
     if (l) {
-      const stopTl = `${S.server.url}/:/timeline?${plex.qs({ key: l.sessionPath, state: 'stopped', time: 0, 'X-Plex-Session-Identifier': l.sid, ...plex.identity(), 'X-Plex-Token': S.server.token })}`;
+      const stopTl = `${S.server.url}/:/timeline?${plex.qs({ key: l.sessionPath, ratingKey: l.ratingKey, state: 'stopped', time: 0, 'X-Plex-Session-Identifier': l.sid, ...plex.identity(), 'X-Plex-Token': S.server.token })}`;
       const stopTc = `${S.server.url}/video/:/transcode/universal/stop?${plex.qs({ session: l.tsession, ...plex.identity(), 'X-Plex-Token': S.server.token })}`;
       fetch(stopTl, { keepalive: !!leaving, cache: 'no-store', referrerPolicy: 'no-referrer' }).catch(() => {});
       fetch(stopTc, { keepalive: !!leaving, cache: 'no-store', referrerPolicy: 'no-referrer' }).catch(() => {});

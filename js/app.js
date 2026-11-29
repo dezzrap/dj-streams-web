@@ -7,7 +7,8 @@ import { play, closePlayer } from './player.js';
 const page = document.getElementById('page');
 const top = document.getElementById('top');
 const nav = document.getElementById('nav');
-let libs = [];
+let libs = [];      // the libraries shown (the ones this profile didn't hide)
+let allLibs = [];   // every library this profile can see in Plex
 let routeId = 0;
 
 // ---------------------------------------------------------------- Address bar
@@ -36,8 +37,10 @@ async function route() {
 
   top.hidden = false;
   drawMe();
-  if (!libs.length) await loadLibs();
+  if (!allLibs.length) { setPage(h('div.wrap', {}, spinner())); await loadLibs(); }
   if (id !== routeId) return;
+  // The first time on this browser, each profile picks which libraries to show (all ticked to start).
+  if (where === 'libraries' || (allLibs.length > 1 && !choice().chosen)) return libraryPicker(!choice().chosen);
   markNav(where === 'library' ? 'lib-' + a : where);
   if (where !== 'play') { scrollTo(0, 0); }
 
@@ -58,12 +61,28 @@ function setPage(...kids) { clear(page).append(...kids); }
 
 // ---------------------------------------------------------------- Top bar and menus
 
+/** This profile's library choice on this browser: {chosen, hidden: [section keys]}. */
+function choice() {
+  const pr = plex.prefs();
+  const k = `${S.server ? S.server.id : ''}:${S.user ? S.user.uuid : ''}`;
+  if (!pr.libraries) pr.libraries = {};
+  if (!pr.libraries[k]) pr.libraries[k] = { chosen: false, hidden: [] };
+  return pr.libraries[k];
+}
+/** True when a thing comes from a library this profile chose to hide. */
+function hiddenItem(m) {
+  const id = m && (m.librarySectionID ?? m.librarySectionKey);
+  return id !== undefined && choice().hidden.includes(String(id).split('/').pop());
+}
+
 async function loadLibs() {
   try {
-    libs = await plex.sections();
+    allLibs = await plex.sections();
   } catch (e) {
-    libs = [];
+    allLibs = [];
   }
+  const hidden = choice().hidden;
+  libs = allLibs.filter(l => !hidden.includes(String(l.key)));
   clear(nav).append(
     h('a', { href: '#/home', 'data-k': 'home' }, 'Home'),
     ...libs.map(l => h('a', { href: `#/library/${l.key}`, 'data-k': 'lib-' + l.key, text: l.title })));
@@ -90,9 +109,48 @@ function openMe() {
   clear(meMenu).append(
     h('div.who', {}, h('b', { text: S.user ? S.user.title : '' }), `Watching on ${S.server ? S.server.name : ''}`),
     S.homeCount > 1 ? h('button', { on: { click: () => go('#/profiles') } }, 'Switch profile') : null,
+    allLibs.length > 1 ? h('button', { on: { click: () => go('#/libraries') } }, 'Choose libraries') : null,
     S.serverCount > 1 ? h('button', { on: { click: () => go('#/servers') } }, 'Choose server') : null,
-    h('button', { on: { click: () => { plex.signOut(); libs = []; top.hidden = true; go('#/home'); } } }, 'Sign out'));
+    h('button', { on: { click: () => { plex.signOut(); libs = []; allLibs = []; top.hidden = true; go('#/home'); } } }, 'Sign out'));
   meMenu.hidden = false;
+}
+
+// ---------------------------------------------------------------- Which libraries to show
+
+function libraryPicker(first) {
+  const c = choice();
+  markNav('');
+  const boxes = allLibs.map(l => {
+    const box = h('input', { type: 'checkbox', checked: !c.hidden.includes(String(l.key)) });
+    box.dataset.k = String(l.key);
+    return h('label.libpick', {}, box,
+      h('span.ic', { text: l.type === 'show' ? '📺' : '🎬' }),
+      h('span.nm', { text: l.title }));
+  });
+  const msg = h('p.small.error');
+  const all = on => { for (const b of page.querySelectorAll('.libpick input')) b.checked = on; };
+  const done = () => {
+    const off = [...page.querySelectorAll('.libpick input')].filter(b => !b.checked).map(b => b.dataset.k);
+    if (off.length === allLibs.length) { msg.textContent = 'Tick at least one library.'; return; }
+    c.hidden = off;
+    c.chosen = true;
+    plex.save();
+    libs = [];
+    allLibs = [];
+    go('#/home');
+  };
+  setPage(h('div.wrap', {}, h('div.signin.libs', {},
+    h('h1.page-title', {}, first ? 'Which libraries do you want to see?' : 'Choose libraries'),
+    h('p', {}, 'Untick any you want to hide. You can change this any time from your picture at the top right.'),
+    h('div.row-btns', {},
+      h('button.btn.ghost', { on: { click: () => all(true) } }, 'Tick all'),
+      h('button.btn.ghost', { on: { click: () => all(false) } }, 'Untick all')),
+    h('div.libgrid', {}, boxes),
+    msg,
+    h('div.row-btns', {},
+      h('button.btn.main', { on: { click: done } }, first ? 'Continue' : 'Save'),
+      first ? null : h('button.btn', { on: { click: () => history.back() } }, 'Cancel')),
+    h('p.small.muted', {}, `This only hides libraries for ${S.user ? S.user.title : 'this profile'} in this browser. It doesn't change who you share with in Plex.`))));
 }
 
 // ---------------------------------------------------------------- Sign-in (Plex's own page, or a code at plex.tv/link)
@@ -165,6 +223,7 @@ async function profiles() {
       S.user = { title: u.title, thumb: u.thumb, token, uuid: u.uuid };
       S.server = null;
       libs = [];
+      allLibs = [];
       plex.save();
       route();
     } catch (e) {
@@ -244,6 +303,7 @@ async function chooseServer(force) {
     }
     plex.useServer(srv, url);
     libs = [];
+    allLibs = [];
     go('#/home');
   };
   if (list.length === 1 || (!force && list[0].name === 'DJ Media')) return connect(list[0]);
@@ -278,16 +338,18 @@ async function home(id) {
   // Continue Watching first, then Recently Added, then the rest.
   const rank = t => /continue|on deck/i.test(t) ? 0 : /recently added/i.test(t) ? 1 : 2;
   shelves.sort((a, b) => rank(a.title) - rank(b.title));
-  // The same movie in two libraries (4K Movies and DJ Movies) shows once per shelf.
+  // The same movie in two libraries (4K Movies and DJ Movies) shows once per shelf; hidden libraries stay hidden.
   for (const s of shelves) {
     const seen = new Set();
     s.items = s.items.filter(m => {
+      if (hiddenItem(m)) return false;
       const k = m.type === 'episode' ? m.ratingKey : (m.guid || m.ratingKey);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
   }
+  shelves = shelves.filter(s => s.items.length);
   if (!shelves.length) return setPage(h('div.wrap', {}, h('p.empty', {}, 'Nothing here yet.')));
   const feature = shelves[0].items.find(m => m.art || m.grandparentArt) || shelves[0].items[0];
   setPage(spotlight(feature), h('div', {}, shelves.map(s => shelf(s.title, s.items, { wide: rank(s.title) === 0 }))));
@@ -329,7 +391,9 @@ const TV_SORTS = [...SORTS.slice(0, 4), ['episodes', 'Recently aired episodes'],
 
 async function library(id, key, q) {
   const lib = libs.find(l => String(l.key) === String(key));
-  if (!lib) return setPage(h('div.wrap', {}, h('p.empty', {}, "That library isn't available.")));
+  if (!lib) return setPage(h('div.wrap', {}, h('p.empty', {}, allLibs.some(l => String(l.key) === String(key))
+    ? 'You hid this library. Choose libraries (your picture, top right) to show it again.'
+    : "That library isn't available.")));
   const sorts = lib.type === 'show' ? TV_SORTS : SORTS;
   const prefs = plex.prefs();
   const sortKey = q.get('sort') || (prefs.sort || {})[key] || 'titleSort';
@@ -421,6 +485,7 @@ async function search(id, query) {
     try {
       const hs = await plex.hubs(`/hubs/search?query=${encodeURIComponent(qv)}&limit=30`);
       if (mine !== n || id !== routeId) return;
+      for (const x of hs) x.items = x.items.filter(m => !hiddenItem(m));
       const keep = hs.filter(x => ['movie', 'show', 'episode'].includes(x.type) && x.items.length);
       clear(out);
       if (!keep.length) return out.append(h('p.empty', { text: `Nothing found for “${qv}”.` }));

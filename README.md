@@ -13,6 +13,7 @@ The DJ Streams look, in any web browser: phone, tablet or computer. It plays the
 
 ## What it does
 
+- **Choose libraries:** the first time each profile signs in on a browser, it picks which libraries to show (everything starts ticked). Unticked ones disappear from the menu, Home and search. Change it any time: round picture, top right → **Choose libraries**. This only hides libraries for that profile in that browser. Who can see what is still set by your Plex sharing.
 - **Home:** a big featured title, then Continue Watching, On Deck and Recently Added.
 - **Libraries:** every movie and TV library is in the top bar (in the ☰ menu on phones). **Sort:** A to Z, Recently added, Recently released, Top rated, plus the 🎄 Christmas, Horror, Western, Family and Animated filters. TV libraries also have "Recently aired episodes". Each library remembers its sort.
 - **Search** (🔍): movies, shows and episodes.

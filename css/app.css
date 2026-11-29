@@ -325,3 +325,16 @@ select.pick:focus, input.pick:focus { border-color: var(--white); outline: none;
 .centerimg { margin: 0 auto 14px; width: 110px; height: auto; }
 .wrap .shelf h3, h3.flush { padding: 0; }
 .wrap .shelf { margin-top: 30px; }
+
+/* ---------- Choose libraries */
+.signin.libs { max-width: 720px; text-align: center; padding-top: 10px; }
+.libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; width: 100%; text-align: left; }
+.libpick {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--radius); background: var(--panel);
+  border: 1.5px solid #333; cursor: pointer; font-weight: 600; user-select: none;
+}
+.libpick:hover { border-color: #777; }
+.libpick:has(input:checked) { border-color: var(--white); }
+.libpick:has(input:not(:checked)) .nm, .libpick:has(input:not(:checked)) .ic { opacity: .45; }
+.libpick input { width: 20px; height: 20px; accent-color: var(--white); flex: none; margin: 0; }
+.libpick .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

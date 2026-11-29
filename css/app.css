@@ -338,3 +338,31 @@ select.pick:focus, input.pick:focus { border-color: var(--white); outline: none;
 .libpick:has(input:not(:checked)) .nm, .libpick:has(input:not(:checked)) .ic { opacity: .45; }
 .libpick input { width: 20px; height: 20px; accent-color: var(--white); flex: none; margin: 0; }
 .libpick .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---------- Live TV guide */
+.guide { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; }
+.chan {
+  display: grid; grid-template-columns: 76px minmax(110px, 170px) minmax(0, 1fr) minmax(0, 240px); gap: 16px; align-items: center;
+  padding: 10px 14px; border-radius: var(--radius); background: var(--panel); border: 1.5px solid transparent;
+}
+.chan:hover, .chan:focus-visible { border-color: var(--white); outline: none; }
+.clogo { width: 76px; height: 46px; border-radius: 6px; background: #fff1; display: grid; place-items: center; overflow: hidden; }
+.clogo img { max-width: 66px; max-height: 38px; width: auto; height: auto; object-fit: contain; }
+.clogo span { font-size: 12px; font-weight: 800; color: var(--gray); }
+.cname { display: flex; flex-direction: column; min-width: 0; }
+.cname b { font-size: 17px; }
+.cname span { color: var(--gray); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cnow { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cnow b, .cnext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cnow span { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cbar { height: 4px; border-radius: 2px; background: #fff3; max-width: 320px; }
+.cbar i { display: block; height: 100%; border-radius: 2px; background: var(--white); }
+.cnext { font-size: 13px; color: var(--gray); }
+@media (max-width: 760px) {
+  .chan { grid-template-columns: 60px minmax(0, 1fr); gap: 4px 12px; padding: 10px; }
+  .clogo { width: 60px; height: 40px; grid-row: span 2; }
+  .clogo img { max-width: 52px; max-height: 32px; }
+  .cname { flex-direction: row; gap: 8px; align-items: baseline; }
+  .cname b { font-size: 15px; }
+  .cnext { display: none; }
+}
+#player .live-dot { color: #ff5a5a; font-weight: 800; font-size: 13px; letter-spacing: .06em; margin-left: 8px; }

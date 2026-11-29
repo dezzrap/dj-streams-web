@@ -3,6 +3,7 @@ import * as plex from './plex.js';
 import { S } from './plex.js';
 import { h, clear, spinner, toast, errorBox, card, shelf, initials, runtime, left, clock } from './ui.js';
 import { play, closePlayer } from './player.js';
+import * as live from './live.js';
 
 const page = document.getElementById('page');
 const top = document.getElementById('top');
@@ -29,6 +30,7 @@ async function route() {
   const [where = 'home', a, b] = parts;
   closeMenus();
   if (where !== 'play') closePlayer();
+  if (!(where === 'live' && a)) live.closeLive();
 
   // Nothing at all without a Plex sign-in.
   if (!S.account) return signIn();
@@ -48,6 +50,9 @@ async function route() {
     case 'home': return home(id);
     case 'library': return library(id, a, q);
     case 'search': return search(id, q.get('q') || '');
+    case 'live': return a
+      ? live.watch(a, () => (history.length > 1 ? history.back() : go('#/live')))
+      : live.guide(page, () => id === routeId);
     case 'item': return item(id, a, b);
     case 'actor': return actor(id, a, q.get('name') || '');
     case 'play': return play(a, { from: q.get('from') || 'resume', back: () => history.length > 1 ? history.back() : go(`#/item/${a}`) });
@@ -83,9 +88,15 @@ async function loadLibs() {
   }
   const hidden = choice().hidden;
   libs = allLibs.filter(l => !hidden.includes(String(l.key)));
-  clear(nav).append(
-    h('a', { href: '#/home', 'data-k': 'home' }, 'Home'),
-    ...libs.map(l => h('a', { href: `#/library/${l.key}`, 'data-k': 'lib-' + l.key, text: l.title })));
+  const homeLink = h('a', { href: '#/home', 'data-k': 'home' }, 'Home');
+  clear(nav).append(homeLink, ...libs.map(l => h('a', { href: `#/library/${l.key}`, 'data-k': 'lib-' + l.key, text: l.title })));
+  // Live TV appears when this profile can use the antenna in Plex.
+  live.hasLiveTv().then(ok => {
+    if (!ok || !homeLink.isConnected) return;
+    homeLink.after(h('a', { href: '#/live', 'data-k': 'live' }, 'Live TV'));
+    const [where] = parse().parts;
+    if (where === 'live') markNav('live');
+  });
 }
 function markNav(k) {
   for (const a of nav.querySelectorAll('a')) a.classList.toggle('on', a.dataset.k === k);

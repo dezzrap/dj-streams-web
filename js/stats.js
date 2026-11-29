@@ -208,7 +208,8 @@ async function drawNow(box) {
 // ---------------------------------------------------------------- Server right now: CPU, memory and streaming data
 
 // Checked for colorblind safety and contrast on the dark panel: royal blue (the logo's S), orange, green.
-const C_CPU = '#2F5BFF', C_RAM = '#d95926', C_NET = '#199e70';
+// Local (at home) green and remote (away) gold-yellow: checked as a pair on the same dark panel.
+const C_CPU = '#2F5BFF', C_RAM = '#d95926', C_LOCAL = '#199e70', C_REMOTE = '#b58f00';
 const BUCKET = 5;   // seconds per point (Plex samples CPU and memory every 5 s)
 
 /** A line chart over time. One y-axis only; series share a unit. Hover shows the values at that moment. */
@@ -270,8 +271,8 @@ function lines(series, { width, height = 170, yMax, unit, fmt = v => v.toFixed(0
 
 function legend(items) {
   return h('div.legend', {}, items.map(([name, color, value]) => {
-    const sw = h('i');
-    sw.style.background = color;
+    let sw = null;
+    if (color) { sw = h('i'); sw.style.background = color; }
     return h('span', {}, sw, h('span', { text: name }), value !== undefined ? h('b', { text: value }) : null);
   }));
 }
@@ -320,8 +321,6 @@ async function serverBox(box, isCurrent, width) {
     }
     // The newest few seconds of data are often still arriving: show the last full reading.
     const nowCpu = cpu[cpu.length - 1].v, nowRam = ram[ram.length - 1].v;
-    const recent = mbps.slice(-4, -1);
-    const nowNet = recent.length ? recent.reduce((s, p) => s + p.v, 0) / recent.length : 0;
     const plexCpu = rs[rs.length - 1].processCpuUtilization;
     clear(box).append(
       h('div.sec-head', {}, h('h2', {}, 'Server right now'), h('span.count', {}, 'updates every 5 seconds')),
@@ -334,10 +333,12 @@ async function serverBox(box, isCurrent, width) {
           h('p.small.muted', { text: `Plex itself is using ${plexCpu.toFixed(0)}% of the processor.` })),
         h('section.panel-box', {},
           h('h4.chart-title', {}, 'Streaming data'),
-          legend([['Data sent', C_NET, `${nowNet.toFixed(1)} Mbps`]]),
-          h('div.chart-wrap', {}, lines([{ name: 'Data', color: C_NET, points: mbps, fill: true }],
+          legend([['Total', null, `${avg(mbps).toFixed(1)} Mbps`],
+            ['Local', C_LOCAL, `${avg(home).toFixed(1)} Mbps`],
+            ['Remote', C_REMOTE, `${avg(away).toFixed(1)} Mbps`]]),
+          h('div.chart-wrap', {}, lines([{ name: 'Local', color: C_LOCAL, points: home }, { name: 'Remote', color: C_REMOTE, points: away }],
             { width, unit: '', fmt: v => (v < 10 ? v.toFixed(1) : v.toFixed(0)), title: 'Streaming data in megabits per second' })),
-          h('p.small.muted', { text: `Megabits per second. Last 15 s: ${avg(home).toFixed(1)} at home · ${avg(away).toFixed(1)} away.` }))));
+          h('p.small.muted', { text: 'Megabits per second (Mbps). Local = people at home, Remote = people away from home.' }))));
   };
   const avg = pts => { const r = pts.slice(-4, -1); return r.length ? r.reduce((s, p) => s + p.v, 0) / r.length : 0; };
   clear(box).append(h('h2', {}, 'Server right now'), spinner());

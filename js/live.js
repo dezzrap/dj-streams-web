@@ -11,6 +11,17 @@ const list = (m, k) => (m && Array.isArray(m[k]) ? m[k] : []);
 
 let cache = null;   // { at, channels }
 
+// Antenna channels are MPEG-2 that Plex must convert; 8 Mbps 1080p looks the same on a phone or laptop and is easier on the server.
+const LIVE_QUALITIES = [
+  { id: '12', name: '1080p · 12 Mbps (best)', bitrate: 12000, res: '1920x1080' },
+  { id: '8', name: '1080p · 8 Mbps', bitrate: 8000, res: '1920x1080' },
+  { id: '4', name: '720p · 4 Mbps', bitrate: 4000, res: '1280x720' },
+  { id: '2', name: '720p · 2 Mbps (slow internet)', bitrate: 2000, res: '1280x720' },
+];
+function liveQuality() {
+  return LIVE_QUALITIES.find(q => q.id === plex.prefs().liveQuality) || LIVE_QUALITIES[1];
+}
+
 /** True when this profile can use a Live TV tuner on the server. */
 export async function hasLiveTv() {
   try {
@@ -260,6 +271,10 @@ class LivePlayer {
       h('h4', {}, 'Picture'),
       ...[['fit', 'Fit (whole picture)'], ['zoom', 'Zoom (fill the screen)'], ['stretch', 'Stretch']].map(([id, name]) =>
         opt(name, (pr.aspectLive || 'fit') === id, () => { pr.aspectLive = id; plex.save(); this.setAspect(id); this.togglePanel(true); })),
+      h('h4', {}, 'Quality'),
+      ...LIVE_QUALITIES.map(lq => opt(lq.name, lq.id === liveQuality().id, () => {
+        pr.liveQuality = lq.id; plex.save(); this.togglePanel(false); this.tune(this.index);
+      })),
       h('h4', {}, 'Channels'),
       ...this.channels.map((ch, i) => {
         const { cur } = nowNext(ch);
@@ -332,7 +347,7 @@ class LivePlayer {
     const q = plex.qs({
       hasMDE: 1, path: sessionPath, mediaIndex: 0, partIndex: 0, protocol: 'hls', fastSeek: 1,
       directPlay: 0, directStream: 1, directStreamAudio: 1, copyts: 0, subtitles: 'none',
-      videoQuality: 100, maxVideoBitrate: 12000, videoResolution: '1920x1080', subtitleSize: 100, audioBoost: 100,
+      videoQuality: 100, maxVideoBitrate: liveQuality().bitrate, videoResolution: liveQuality().res, subtitleSize: 100, audioBoost: 100,
       autoAdjustQuality: 0, mediaBufferSize: 102400, 'X-Plex-Incomplete-Segments': 1,
       session: this.live.tsession, 'X-Plex-Session-Identifier': sid,
       ...plex.identity(),
@@ -350,7 +365,12 @@ class LivePlayer {
     const Hls = await hlsReady();
     if (my !== this.token || this.closed) return;
     if (Hls && Hls.isSupported()) {
-      const hls = this.hls = new Hls({ liveSyncDurationCount: 3, maxBufferLength: 30, manifestLoadingMaxRetry: 6, levelLoadingMaxRetry: 6 });
+      // Stay about 12 seconds behind live: a cushion so a slow moment at the server or on the internet doesn't stall the picture.
+      const hls = this.hls = new Hls({
+        liveSyncDuration: 12, liveMaxLatencyDuration: 45, maxLiveSyncPlaybackRate: 1,
+        maxBufferLength: 40, backBufferLength: 30,
+        manifestLoadingMaxRetry: 6, levelLoadingMaxRetry: 6, fragLoadingMaxRetry: 6,
+      });
       let tries = 0;
       hls.on(Hls.Events.ERROR, (_e, d) => {
         if (!d.fatal) return;

@@ -231,7 +231,7 @@ class Player {
     if (!Hls || !Hls.isSupported()) {
       return this.say("This browser can't play this video. Try Safari, or ask DJ to add the player library.");
     }
-    const hls = this.hls = new Hls({ maxBufferLength: 40, backBufferLength: 60, startPosition: at });
+    const hls = this.hls = new Hls({ maxBufferLength: 60, maxMaxBufferLength: 120, backBufferLength: 60, fragLoadingMaxRetry: 6, startPosition: at });
     hls.on(Hls.Events.ERROR, (_e, d) => {
       if (!d.fatal) return;
       if (d.type === Hls.ErrorTypes.NETWORK_ERROR && !this.retried) { this.retried = true; return this.start(this.pos()); }

@@ -563,6 +563,16 @@ async function item(id, key, seasonKey) {
         btns.append(h('a.btn.main', { href: `#/play/${target.ratingKey}?from=start` }, `▶ Play ${label}`.trim()));
       }
     }
+    // Shuffle: a random episode from the whole show, and Shuffle stays on so each next episode is random too.
+    const showKey = isShow ? m.ratingKey : isEp ? m.grandparentRatingKey : null;
+    if (showKey) btns.append(h('button.btn', { on: { click: async () => {
+      try {
+        const all = (await plex.items(`/library/metadata/${showKey}/allLeaves`)).filter(e => (e.parentIndex || 0) > 0);
+        if (!all.length) return toast('No episodes to shuffle.');
+        plex.prefs().shuffle = true; plex.save();
+        go(`#/play/${all[Math.floor(Math.random() * all.length)].ratingKey}?from=start`);
+      } catch { toast("Couldn't load the episodes."); }
+    } } }, '⤨ Shuffle'));
     const trailer = ((m.Extras && m.Extras.Metadata) || []).find(x => x.subtype === 'trailer' || String(x.extraType) === '1');
     if (trailer) btns.append(h('a.btn', { href: `#/play/${trailer.ratingKey}?from=start` }, '🎞 Trailer'));
     const watched = isShow ? (m.leafCount && m.viewedLeafCount >= m.leafCount) : !!m.viewCount && !m.viewOffset;

@@ -91,10 +91,13 @@ class Player {
             h('button.pb', { 'aria-label': 'Forward 30 seconds', on: { click: () => this.jump(30) } }, '↻'),
             this.muteBtn, this.vol,
             h('span.sp'),
+            this.shuffleBtn = h('button.pb.mode', { on: { click: () => this.toggleShuffle() } }, '⤨'),
+            this.repeatBtn = h('button.pb.mode', { on: { click: () => this.cycleRepeat() } }, '⟲'),
             h('button.pb', { 'aria-label': 'Audio, subtitles and picture', title: 'Audio, subtitles, picture', on: { click: e => { e.stopPropagation(); this.togglePanel(); } } }, '⚙'),
             h('button.pb', { 'aria-label': 'Full screen', on: { click: () => this.fullscreen() } }, '⛶')))),
       this.msg, this.panel, this.nextBox);
     v.volume = Number(this.vol.value);
+    this.drawModes();
     document.body.append(this.el);
     document.body.style.overflow = 'hidden';
     this.el.focus();
@@ -426,24 +429,66 @@ class Player {
     if (!this.hls) this.say("This video couldn't play. Try a lower quality from ⚙.");
   }
 
+  // ---------------------------------------------------------------- Repeat and shuffle (kept for next time)
+
+  toggleShuffle() {
+    const pr = plex.prefs();
+    pr.shuffle = !pr.shuffle; plex.save();
+    this.drawModes();
+    toast(pr.shuffle ? 'Shuffle on: the next episode is a random one from this show' : 'Shuffle off');
+  }
+
+  /** Off → Repeat all (the show starts over after its last episode) → Repeat this one → off. */
+  cycleRepeat() {
+    const pr = plex.prefs();
+    pr.repeat = pr.repeat === 'all' ? 'one' : pr.repeat === 'one' ? 'off' : 'all'; plex.save();
+    this.drawModes();
+    toast(pr.repeat === 'all' ? 'Repeat all' : pr.repeat === 'one' ? 'Repeat this one' : 'Repeat off');
+  }
+
+  drawModes() {
+    const pr = plex.prefs(), r = pr.repeat || 'off';
+    this.shuffleBtn.classList.toggle('on', !!pr.shuffle);
+    const label = (b, t) => { b.title = t; b.setAttribute('aria-label', t); };
+    label(this.shuffleBtn, pr.shuffle ? 'Shuffle: on' : 'Shuffle: off');
+    this.repeatBtn.classList.toggle('on', r !== 'off');
+    this.repeatBtn.textContent = r === 'one' ? '⟲1' : '⟲';
+    label(this.repeatBtn, r === 'all' ? 'Repeat: all' : r === 'one' ? 'Repeat: this one' : 'Repeat: off');
+  }
+
   // ---------------------------------------------------------------- The end, and the next episode
 
   async ended() {
     this.report('stopped');
-    const m = this.meta;
+    const m = this.meta, pr = plex.prefs(), r = pr.repeat || 'off';
+    // Repeat this one (and Repeat all on a movie): play it again from the start.
+    if (r === 'one' || (r === 'all' && m.type !== 'episode')) return this.start(0);
     if (m.type !== 'episode') return this.leave();
     let next = null;
     try {
-      const all = await plex.items(`/library/metadata/${m.grandparentRatingKey}/allLeaves`);
+      const all = (await plex.items(`/library/metadata/${m.grandparentRatingKey}/allLeaves`)).filter(e => (e.parentIndex || 0) > 0);
       const i = all.findIndex(e => String(e.ratingKey) === String(this.key));
-      next = i >= 0 ? all[i + 1] : null;
+      if (pr.shuffle && all.length > 1) {
+        // A random episode not played yet in this shuffle; when they've all been played, start a new round.
+        let seen = [];
+        try { seen = JSON.parse(sessionStorage.getItem('djShuffle:' + m.grandparentRatingKey) || '[]'); } catch { /* none */ }
+        seen.push(String(this.key));
+        let left = all.filter(e => !seen.includes(String(e.ratingKey)));
+        if (!left.length) { seen = [String(this.key)]; left = all.filter(e => String(e.ratingKey) !== String(this.key)); }
+        sessionStorage.setItem('djShuffle:' + m.grandparentRatingKey, JSON.stringify(seen));
+        next = left[Math.floor(Math.random() * left.length)];
+      } else {
+        next = i >= 0 ? all[i + 1] : null;
+        if (!next && r === 'all') next = all[0];   // Repeat all: back to the first episode
+      }
     } catch { /* no next */ }
     if (!next || this.closed) return this.leave();
     let n = 10;
     const count = h('span', { text: `in ${n}` });
+    const why = pr.shuffle ? 'Shuffle · up next ' : 'Up next ';
     clear(this.nextBox).append(
       h('div.th', { bg: plex.art(next.thumb, 300, 170) }),
-      h('div', {}, h('div.muted.small', {}, 'Up next ', count),
+      h('div', {}, h('div.muted.small', {}, why, count),
         h('b', { text: `S${next.parentIndex} E${next.index} · ${next.title}` }),
         h('div.row-btns', {},
           h('button.btn.main', { on: { click: () => goNext() } }, '▶ Play now'),

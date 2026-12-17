@@ -337,6 +337,7 @@ async function chooseServer(force) {
 async function home(id) {
   setPage(h('div.wrap', {}, spinner()));
   let shelves = [];
+  const newest = newestMovies(10);
   try {
     const hs = await plex.hubs('/hubs?count=20&includeEmptyHubs=0');
     shelves = hs.filter(x => x.items.length && (x.type === 'movie' || x.type === 'show' || x.type === 'episode' || x.type === 'mixed' || x.type === 'video'));
@@ -371,12 +372,68 @@ async function home(id) {
   }
   shelves = shelves.filter(s => s.items.length);
   if (!shelves.length) return setPage(h('div.wrap', {}, h('p.empty', {}, 'Nothing here yet.')));
+  // The banner moves through the newest movies; with no movie libraries it shows the first thing on Home.
+  const movies = await newest;
+  if (id !== routeId) return;
   const feature = shelves[0].items.find(m => m.art || m.grandparentArt) || shelves[0].items[0];
-  setPage(spotlight(feature), h('div', {}, shelves.map(s => shelf(s.title, s.items, { wide: rank(s.title) === 0 }))));
+  setPage(slideshow(movies.length ? movies : [feature]), h('div', {}, shelves.map(s => shelf(s.title, s.items, { wide: rank(s.title) === 0 }))));
 }
 
-function spotlight(m) {
-  const isEp = m.type === 'episode';
+/** The newest movies across the libraries shown, newest first, once each even if they're in two libraries. */
+async function newestMovies(max) {
+  const lists = await Promise.all(libs.filter(l => l.type === 'movie').map(l =>
+    plex.page(`/library/sections/${l.key}/all?type=1&sort=addedAt:desc`, 0, max * 2).then(r => r.items).catch(() => [])));
+  const seen = new Set(), out = [];
+  for (const m of lists.flat().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))) {
+    const k = m.guid || m.ratingKey;
+    if (!m.art || seen.has(k)) continue;
+    seen.add(k);
+    out.push(m);
+    if (out.length === max) break;
+  }
+  return out;
+}
+
+const SLIDE_MS = 8000;
+
+/** The big banner, moving through these movies. It waits while the mouse or keyboard is on it; dots and swipes pick one. */
+function slideshow(list) {
+  if (list.length === 1) return spotlight(list[0]);
+  const slides = [];   // made when needed: the one showing and the next, so ten big pictures don't load at once
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let at = 0, timer = null, holding = false, touchX = null;
+  const dots = list.map((m, i) => h('button', { 'aria-label': `Show ${m.title}`, on: { click: () => show(i) } }));
+  const box = h('div.slides', { 'aria-label': 'Newest movies' }, h('div.slide-dots', {}, dots));
+  const make = i => { if (!slides[i]) box.insertBefore(slides[i] = spotlight(list[i]), box.lastChild); };
+  const next = () => {
+    if (!box.isConnected) return;   // left Home
+    if (holding || document.hidden) return wait();
+    show((at + 1) % list.length);
+  };
+  const wait = () => { clearTimeout(timer); if (!still) timer = setTimeout(next, SLIDE_MS); };
+  const show = i => {
+    at = i;
+    make(i);
+    make((i + 1) % list.length);
+    slides.forEach((s, j) => { s.classList.toggle('on', j === i); s.inert = j !== i; });
+    dots.forEach((d, j) => { d.classList.toggle('on', j === i); d.setAttribute('aria-current', String(j === i)); });
+    wait();
+  };
+  box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') holding = true; });
+  box.addEventListener('pointerleave', () => { holding = false; });
+  box.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) holding = true; });
+  box.addEventListener('focusout', () => { holding = false; });
+  box.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
+  box.addEventListener('touchend', e => {
+    const dx = touchX === null ? 0 : e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 50) show((at + (dx < 0 ? 1 : -1) + list.length) % list.length);
+  }, { passive: true });
+  show(0);
+  return box;
+}
+
+function spotlight(m) {  const isEp = m.type === 'episode';
   const logo = clearLogo(m);
   const watchKey = m.ratingKey;
   const info = isEp ? `${m.grandparentTitle} · S${m.parentIndex} E${m.index} · ${m.title}` : [m.year, m.contentRating, runtime(m.duration)].filter(Boolean).join(' · ');

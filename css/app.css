@@ -167,8 +167,21 @@ select.pick:focus, input.pick:focus { border-color: var(--white); outline: none;
   .hero .sum { -webkit-line-clamp: 2; }
 }
 
-/* ---------- Shelves and cards */
-.shelf { margin: 26px 0 8px; }
+/* The newest movies take turns: slides sit on top of each other and fade. */
+.slides { display: grid; position: relative; margin-top: calc(-1 * var(--top-h)); }
+.slides .hero { grid-area: 1 / 1; min-width: 0; margin-top: 0; opacity: 0; visibility: hidden; transition: opacity .9s, visibility 0s .9s; }
+.slides .hero.on { opacity: 1; visibility: visible; transition: opacity .9s; }
+.slides .hero .bg::after { bottom: -1px; }   /* no hairline under the picture */
+.slides .hero .in { padding-bottom: clamp(44px, 5vw, 64px); }
+.slide-dots { position: absolute; left: calc(var(--pad) - 8px); bottom: 8px; display: flex; z-index: 1; }
+@media (max-width: 760px) { .slide-dots { left: 0; right: 0; justify-content: center; } }
+.slide-dots button { width: 24px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.slide-dots button::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: rgba(255,255,255,.4); transition: width .3s, background .3s; }
+.slide-dots button:hover::before { background: rgba(255,255,255,.75); }
+.slide-dots button.on::before { width: 18px; background: var(--white); }
+@media (prefers-reduced-motion: reduce) { .slides .hero, .slides .hero.on, .slide-dots button::before { transition: none; } }
+
+/* ---------- Shelves and cards */.shelf { margin: 26px 0 8px; }
 .shelf h3 { font-size: clamp(17px, 2vw, 21px); font-weight: 800; padding: 0 var(--pad); margin-bottom: 10px; }
 .shelf-in { position: relative; }
 .track {

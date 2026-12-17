@@ -372,19 +372,20 @@ async function home(id) {
   }
   shelves = shelves.filter(s => s.items.length);
   if (!shelves.length) return setPage(h('div.wrap', {}, h('p.empty', {}, 'Nothing here yet.')));
-  // The banner moves through the newest movies; with no movie libraries it shows the first thing on Home.
+  // The banner moves through the newest releases; with no movie libraries it shows the first thing on Home.
   const movies = await newest;
   if (id !== routeId) return;
   const feature = shelves[0].items.find(m => m.art || m.grandparentArt) || shelves[0].items[0];
   setPage(slideshow(movies.length ? movies : [feature]), h('div', {}, shelves.map(s => shelf(s.title, s.items, { wide: rank(s.title) === 0 }))));
 }
 
-/** The newest movies across the libraries shown, newest first, once each even if they're in two libraries. */
+/** The most recently released movies across the libraries shown, latest release first, once each even if they're in two libraries. */
 async function newestMovies(max) {
   const lists = await Promise.all(libs.filter(l => l.type === 'movie').map(l =>
-    plex.page(`/library/sections/${l.key}/all?type=1&sort=addedAt:desc`, 0, max * 2).then(r => r.items).catch(() => [])));
+    plex.page(`/library/sections/${l.key}/all?type=1&sort=originallyAvailableAt:desc`, 0, max * 2).then(r => r.items).catch(() => [])));
+  const released = m => String(m.originallyAvailableAt || m.year || '');   // like 2026-11-20
   const seen = new Set(), out = [];
-  for (const m of lists.flat().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))) {
+  for (const m of lists.flat().sort((a, b) => released(b).localeCompare(released(a)))) {
     const k = m.guid || m.ratingKey;
     if (!m.art || seen.has(k)) continue;
     seen.add(k);
@@ -403,7 +404,7 @@ function slideshow(list) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let at = 0, timer = null, holding = false, touchX = null;
   const dots = list.map((m, i) => h('button', { 'aria-label': `Show ${m.title}`, on: { click: () => show(i) } }));
-  const box = h('div.slides', { 'aria-label': 'Newest movies' }, h('div.slide-dots', {}, dots));
+  const box = h('div.slides', { 'aria-label': 'New releases' }, h('div.slide-dots', {}, dots));
   const make = i => { if (!slides[i]) box.insertBefore(slides[i] = spotlight(list[i]), box.lastChild); };
   const next = () => {
     if (!box.isConnected) return;   // left Home
